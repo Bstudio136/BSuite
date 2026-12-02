@@ -5125,6 +5125,48 @@
     }
 
     /* ============================================================
+       RE-VERROUILLAGE AUTOMATIQUE
+       Quand l'appli quitte le premier plan (changement d'appli, écran
+       verrouillé, fermeture...), on revient sur la calculatrice : au
+       retour, on ne retrouve jamais la page où on était.
+       ============================================================ */
+    function relockToCalculator() {
+        // Fermer l'app ouverte (vide l'iframe)
+        const iframe = document.getElementById('app-iframe');
+        if (iframe) { iframe.onload = null; iframe.src = 'about:blank'; }
+        currentApp = null;
+        const container = document.getElementById('app-container');
+        if (container) container.classList.remove('active');
+        const loader = document.getElementById('app-loader');
+        if (loader) loader.classList.remove('active');
+        const homeBtn = document.getElementById('home-btn');
+        if (homeBtn) homeBtn.classList.remove('visible');
+
+        // Cacher le hub, la fenêtre d'info et l'écran de démarrage
+        const hub = document.getElementById('hub');
+        if (hub) hub.style.display = 'none';
+        const infoModal = document.getElementById('info-modal');
+        if (infoModal) infoModal.classList.remove('active');
+        const splash = document.getElementById('splash');
+        if (splash) splash.classList.add('hidden');
+
+        // Fermer les panneaux/menus de la calculatrice
+        const iosPanel = document.getElementById('calc-history-panel');
+        if (iosPanel) iosPanel.classList.remove('open');
+        if (typeof androidCloseMenu === 'function') androidCloseMenu();
+
+        // Réafficher la calculatrice, remise à zéro
+        applyCalcTheme();
+        calcClear();
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') relockToCalculator();
+    });
+    window.addEventListener('pagehide', relockToCalculator);
+    window.addEventListener('pageshow', (e) => { if (e.persisted) relockToCalculator(); });
+
+    /* ============================================================
        INITIALISATION
        ============================================================ */
     applyCalcTheme();
