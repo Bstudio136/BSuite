@@ -2266,7 +2266,7 @@
             });
         }
         async function dbGetAll(storeName) { return new Promise((resolve, reject) => { const tx = db.transaction(storeName, 'readonly'); const store = tx.objectStore(storeName); const req = store.getAll(); req.onsuccess = () => resolve(req.result || []); req.onerror = (e) => reject(e); }); }
-        async function dbPutAll(storeName, items) { return new Promise((resolve, reject) => { const tx = db.transaction(storeName, 'readwrite'); const store = tx.objectStore(storeName); store.clear().onsuccess = () => { let remaining = items.length; if (remaining === 0) resolve(); items.forEach(item => { store.put(item).onsuccess = () => { remaining--; if (remaining === 0) resolve(); }; }); }; tx.onerror = (e) => reject(e); }); }
+        async function dbPutAll(storeName, items) { return new Promise((resolve, reject) => { const tx = db.transaction(storeName, 'readwrite'); const store = tx.objectStore(storeName); store.clear(); (items || []).forEach(item => store.put(item)); tx.oncomplete = () => resolve(); tx.onerror = tx.onabort = (e) => reject(e); }); }
         async function dbGetMeta(key, defaultValue) { return new Promise((resolve) => { const tx = db.transaction('meta', 'readonly'); const store = tx.objectStore('meta'); const req = store.get(key); req.onsuccess = () => resolve(req.result ? req.result.value : defaultValue); req.onerror = () => resolve(defaultValue); }); }
         async function dbSetMeta(key, value) { return new Promise((resolve, reject) => { const tx = db.transaction('meta', 'readwrite'); const store = tx.objectStore('meta'); const req = store.put({ key, value }); req.onsuccess = () => resolve(); req.onerror = (e) => reject(e); }); }
         async function migrateFromLocalStorage() {
@@ -2884,7 +2884,7 @@
                         renderFoldersMenu(); renderGrid();
                         await customAlert("Données importées avec succès !", "Importation réussie");
                     }
-                } catch (err) { await customAlert("Erreur lors de la lecture du fichier de sauvegarde JSON.", "Erreur d'importation"); }
+                } catch (err) { await customAlert("Erreur lors de la lecture du fichier de sauvegarde JSON. (" + (err && err.message ? err.message : "écriture impossible") + ")", "Erreur d'importation"); }
                 fileImportInput.value = '';
             };
             reader.readAsText(file);
@@ -5099,6 +5099,11 @@
         }
         if (currentApp !== appName) return; // retour au menu pendant le chargement
 
+        const FILE_PICKER_HOOK = '<script>(function(){var n=function(){try{parent.postMessage({type:"bk-file-picker"},"*")}catch(e){}};var o=HTMLInputElement.prototype.click;HTMLInputElement.prototype.click=function(){if(this.type==="file")n();return o.apply(this,arguments)};document.addEventListener("click",function(e){var t=e.target;if(t&&t.tagName==="INPUT"&&t.type==="file")n()},true)})();<\/script>';
+        htmlContent = /<head[^>]*>/i.test(htmlContent)
+            ? htmlContent.replace(/<head[^>]*>/i, (m) => m + FILE_PICKER_HOOK)
+            : FILE_PICKER_HOOK + htmlContent;
+
         const blob = new Blob([htmlContent], { type: 'text/html' });
         const url = URL.createObjectURL(blob);
 
@@ -5130,7 +5135,15 @@
        verrouillé, fermeture...), on revient sur la calculatrice : au
        retour, on ne retrouve jamais la page où on était.
        ============================================================ */
+    let filePickerGraceUntil = 0;
+    window.addEventListener('message', (e) => {
+        const f = document.getElementById('app-iframe');
+        if (f && e.source === f.contentWindow && e.data && e.data.type === 'bk-file-picker') {
+            filePickerGraceUntil = Date.now() + 120000; // 2 min max
+        }
+    });
     function relockToCalculator() {
+        if (Date.now() < filePickerGraceUntil) return; // sélecteur de fichiers ouvert : ne pas détruire l'app
         // Fermer l'app ouverte (vide l'iframe)
         const iframe = document.getElementById('app-iframe');
         if (iframe) { iframe.onload = null; iframe.src = 'about:blank'; }
@@ -5162,6 +5175,7 @@
 
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') relockToCalculator();
+        else filePickerGraceUntil = 0; // retour du sélecteur : le verrouillage normal reprend
     });
     window.addEventListener('pagehide', relockToCalculator);
     window.addEventListener('pageshow', (e) => { if (e.persisted) relockToCalculator(); });
